@@ -1,0 +1,6 @@
+name: aem13921
+build:
+  cmake: .
+  kconfig: Kconfig
+  settings:
+    dts_root: .

@@ -1,0 +1,7 @@
+config AEM13921
+	bool "AEM13921 PMIC energy harvesting"
+	default y
+	depends on DT_HAS_EPEAS_AEM13921_ENABLED
+	select I2C
+	help
+	  Enable driver for the e-peas AEM13921 PMIC energy harvesting.
