@@ -343,14 +343,14 @@ namespace epeas{
     {
         src_reg_t r;
         r.set_voltage_raw(v_raw);
-        return aem1392x_configure_src_regultation(device, src == src_t::_0 ? regs_t::Src1RegU0 : regs_t::Src2RegU0, r);
+        return aem1392x_configure_src_regultation(device, src == src_t::_1 ? regs_t::Src1RegU0 : regs_t::Src2RegU0, r);
     }
 
     int aem1392x_configure_src_regulation_voltage(const struct device *device, src_t src, float v)
     {
         src_reg_t r;
         r.set_voltage(v);
-        return aem1392x_configure_src_regultation(device, src == src_t::_0 ? regs_t::Src1RegU0 : regs_t::Src2RegU0, r);
+        return aem1392x_configure_src_regultation(device, src == src_t::_1 ? regs_t::Src1RegU0 : regs_t::Src2RegU0, r);
     }
 
     int aem1392x_configure_src_regulation_mppt(const struct device *device, src_t src, src_mppt_cfg_t mppt)
@@ -360,12 +360,12 @@ namespace epeas{
         r.bits_mppt.ratio = mppt.ratio;
         r.bits_mppt.wait = mppt.wait;
         r.bits_mppt.period = mppt.period;
-        return aem1392x_configure_src_regultation(device, src == src_t::_0 ? regs_t::Src1RegU0 : regs_t::Src2RegU0, r);
+        return aem1392x_configure_src_regultation(device, src == src_t::_1 ? regs_t::Src1RegU0 : regs_t::Src2RegU0, r);
     }
 
     std::expected<src_regulation_t, error_t> aem1392x_get_src_regulation(const struct device *device, src_t src)
     {
-        auto r = aem1392x_get_src_regultation(device, src == src_t::_0 ? regs_t::Src1RegU0 : regs_t::Src2RegU0);
+        auto r = aem1392x_get_src_regultation(device, src == src_t::_1 ? regs_t::Src1RegU0 : regs_t::Src2RegU0);
         if (!r)
             return std::unexpected(r.error());
         src_regulation_t res;
@@ -390,7 +390,7 @@ namespace epeas{
         const epeas::aem1392x_config *cfg = (const epeas::aem1392x_config *)device->config;
         src_low_threshold_reg_t r;
         uint8_t mask = 0b00000111;
-        if (src == src_t::_0)
+        if (src == src_t::_1)
             r.bits.src1threshold = thr;
         else
         {
@@ -548,7 +548,7 @@ namespace epeas{
         uint8_t mask = 0b00000011;
         r.bits.enabled = enabled;
         r.bits.high_power = high_power;
-        return i2c_reg_update_byte_dt(&cfg->bus, src == src_t::_0 ? epeas::regs_t::Boost1Cfg : epeas::regs_t::Boost2Cfg, mask, r.byte);
+        return i2c_reg_update_byte_dt(&cfg->bus, src == src_t::_1 ? epeas::regs_t::Boost1Cfg : epeas::regs_t::Boost2Cfg, mask, r.byte);
     }
 
     error_t aem1392x_set_src_boost_tmult(const struct device *device, src_t src, tmult_t mult)
@@ -557,20 +557,20 @@ namespace epeas{
         boost_cfg_t r;
         uint8_t mask = 0b00011100;
         r.bits.mult = mult;
-        return i2c_reg_update_byte_dt(&cfg->bus, src == src_t::_0 ? epeas::regs_t::Boost1Cfg : epeas::regs_t::Boost2Cfg, mask, r.byte);
+        return i2c_reg_update_byte_dt(&cfg->bus, src == src_t::_1 ? epeas::regs_t::Boost1Cfg : epeas::regs_t::Boost2Cfg, mask, r.byte);
     }
 
     error_t aem1392x_configure_src_boost(const struct device *device, src_t src, boost_cfg_t r)
     {
         const epeas::aem1392x_config *cfg = (const epeas::aem1392x_config *)device->config;
-        return i2c_reg_write_byte_dt(&cfg->bus, src == src_t::_0 ? epeas::regs_t::Boost1Cfg : epeas::regs_t::Boost2Cfg, r.byte);
+        return i2c_reg_write_byte_dt(&cfg->bus, src == src_t::_1 ? epeas::regs_t::Boost1Cfg : epeas::regs_t::Boost2Cfg, r.byte);
     }
 
     std::expected<boost_cfg_t,error_t> aem1392x_get_src_boost_config(const struct device *device, src_t src)
     {
         const epeas::aem1392x_config *cfg = (const epeas::aem1392x_config *)device->config;
         boost_cfg_t r;
-        int err = i2c_reg_read_byte_dt(&cfg->bus, src == src_t::_0 ? epeas::regs_t::Boost1Cfg : epeas::regs_t::Boost2Cfg, &r.byte);
+        int err = i2c_reg_read_byte_dt(&cfg->bus, src == src_t::_1 ? epeas::regs_t::Boost1Cfg : epeas::regs_t::Boost2Cfg, &r.byte);
         if (err < 0)
             return std::unexpected(err);
         return r;
@@ -880,7 +880,7 @@ namespace epeas{
     {
         const epeas::aem1392x_config *cfg = (const epeas::aem1392x_config *)device->config;
         uint8_t r;
-        uint8_t reg = src == src_t::_0 ? epeas::regs_t::Source1Monitor : epeas::regs_t::Source2Monitor;
+        uint8_t reg = src == src_t::_1 ? epeas::regs_t::Source1Monitor : epeas::regs_t::Source2Monitor;
         int err = i2c_reg_read_byte_dt(&cfg->bus, reg, &r);
         if (err < 0) return std::unexpected(err);
         if (r <= 0x06) return 0.113f;

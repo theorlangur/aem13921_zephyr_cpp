@@ -13,8 +13,8 @@ namespace epeas{
 
     enum class src_t
     {
-        _0 = 0,
-        _1 = 1
+        _1 = 0,
+        _2 = 1
     };
 
     enum class src_reg_mode_t: uint8_t
