@@ -401,17 +401,23 @@ namespace epeas{
     /**********************************************************************/
     /* Energy tracking                                                    */
     /**********************************************************************/
-    void aem1392x_set_apm_alpha_factor(const struct device *device, float f);
-    std::expected<void, error_t> aem1392x_start_energy_tracking(const struct device *device);
+    struct energy_tracking_config_t
+    {
+        apm_mode_t mode = apm_mode_t::Counter; 
+        apm_window_t win = apm_window_t::_233ms; 
+        uint8_t period = 0;
+        float alpha_factor = 1.f;
+    };
+    std::expected<void, error_t> aem1392x_start_energy_tracking(const struct device *device, energy_tracking_config_t energy_cfg = {});
     std::expected<void, error_t> aem1392x_stop_energy_tracking(const struct device *device);
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_apm_src1(const struct device *device, bool reset);
+    std::expected<float, apm_error_t> aem1392x_get_collected_energy_src1(const struct device *device, bool reset);
     std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src1_raw(const struct device *device, bool reset);
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_apm_src2(const struct device *device, bool reset);
+    std::expected<float, apm_error_t> aem1392x_get_collected_energy_src2(const struct device *device, bool reset);
     std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src2_raw(const struct device *device, bool reset);
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_apm_load(const struct device *device, bool reset);
+    std::expected<float, apm_error_t> aem1392x_get_collected_energy_load(const struct device *device, bool reset);
     std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_load_raw(const struct device *device, bool reset);
 
     std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_5v(const struct device *device, bool reset);
