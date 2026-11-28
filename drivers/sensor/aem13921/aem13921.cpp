@@ -4,6 +4,15 @@
 LOG_MODULE_REGISTER(AEM1392X, CONFIG_SENSOR_LOG_LEVEL);
 
 namespace epeas{
+    namespace{
+        template<class... O>
+        struct overloaded:O...
+        {
+            using O::operator()...;
+        };
+        template<class... O>
+        overloaded(O... o)->overloaded<O...>;
+    }
 
     float src_reg_t::g_ConstantVoltageLookup[] = {
         // 0x00 - 0x07 (extrapolated down by ~7.5 mV step)
@@ -107,7 +116,6 @@ namespace epeas{
         4.60f,//0x1e
         4.70f,//0x1f
     };
-
 
     /**********************************************************************/
     /* voltage5v_t                                                        */
@@ -297,6 +305,8 @@ namespace epeas{
 
         if (auto r = aem1392x_get_apm_configuration(dev); !r)
             return r.error();
+
+        data->aem_device = dev;
 
         return 0;
     }
@@ -615,6 +625,9 @@ namespace epeas{
         apm_cfg_t r;
         r.bits.mode = m;
         r.bits.win = w;
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        data->apm_mode = m;
+        data->apm_window = w;
         return i2c_reg_update_byte_dt(&cfg->bus, epeas::regs_t::APM, 0b00110000, r.byte);
     }
 
@@ -853,7 +866,7 @@ namespace epeas{
         apm_charge_5v_t r;
         int err = i2c_reg_read_byte_dt(&cfg->bus,epeas::regs_t::APM0Charge5V, &r.bytes[0]);
         if (err < 0) return std::unexpected(err);
-        err = i2c_reg_read_byte_dt(&cfg->bus,epeas::regs_t::APM0Charge5V, &r.bytes[1]);
+        err = i2c_reg_read_byte_dt(&cfg->bus,epeas::regs_t::APM1Charge5V, &r.bytes[1]);
         if (err < 0) return std::unexpected(err);
         return r;
     }
@@ -900,9 +913,272 @@ namespace epeas{
         const epeas::aem1392x_config *cfg = (const epeas::aem1392x_config *)device->config;
         epeas::ctrl_reg_t r;
         r.bits.update = 1;
-        err = i2c_reg_update_byte_dt(&cfg->bus, epeas::regs_t::Ctrl, 0x01, r.byte);
+        err = i2c_reg_write_byte_dt(&cfg->bus, epeas::regs_t::Ctrl, r.byte);
         if (err < 0) return err;
         return epeas::aem1392x_wait_ready(device);
+    }
+
+    std::expected<uint8_t, error_t> aem1392x_get_ctrl_state(const struct device *device)
+    {
+        const epeas::aem1392x_config *cfg = (const epeas::aem1392x_config *)device->config;
+        uint8_t r;
+        int err = i2c_reg_read_byte_dt(&cfg->bus, epeas::regs_t::Ctrl, &r);
+        if (err < 0) return std::unexpected(err);
+        return r;
+    }
+
+    void aem1392x_set_apm_alpha_factor(const struct device *device, float f)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        data->apm_factor_alpha = f;
+    }
+
+    aem1392x_data* get_data_from(struct k_work *work)
+    {
+        return reinterpret_cast<aem1392x_data*>(size_t(work) - offsetof(aem1392x_data, aem_work));
+    }
+
+    aem1392x_data* get_data_from(struct gpio_callback *cb)
+    {
+        return reinterpret_cast<aem1392x_data*>(size_t(cb) - offsetof(aem1392x_data, aem_cb_data));
+    }
+
+    static void aem_work_handler(struct k_work *work)
+    {
+        auto *pData = get_data_from(work);
+        auto *pDev = pData->aem_device;
+        auto state = epeas::aem1392x_get_irq_state(pDev);
+        if (state)
+        {
+            auto s = *state;
+            if (s.bits.apm_done)
+            {
+                auto add_apm = [](uint64_t &total, const auto &apm, const char *pPrefix){
+                    if (apm)
+                    {
+                        std::visit(
+                                overloaded{
+                                [&](const epeas::apm_counter_acc_t &rv) { total += rv.get_value(); },
+                                [&](const epeas::apm_counter_no_acc_t &rv) { total += rv.value.counter; },
+                                [&](const epeas::apm_power_meter_acc_t &rv) { total += rv.get_value(); }
+                                },
+                                *apm
+                                );
+                    }else
+                    {
+                        LOG_ERR("%s: failed with %d %s", pPrefix, apm.error(), strerror(apm.error()));
+                    }
+                };
+
+                {
+                    auto apm_load = epeas::aem1392x_get_apm_load(pDev);
+                    add_apm(pData->apm_load.raw_sum, apm_load, "APM Load");
+                }
+
+                {
+                    auto apm_src1 = epeas::aem1392x_get_apm_src1(pDev);
+                    add_apm(pData->apm_src1.raw_sum, apm_src1, "APM Src1");
+                }
+
+                {
+                    auto apm_src2 = epeas::aem1392x_get_apm_src2(pDev);
+                    add_apm(pData->apm_src2.raw_sum, apm_src2, "APM Src2");
+                }
+
+                {
+                    auto apm_5v = epeas::aem1392x_get_apm_ch5v(pDev);
+                    if (apm_5v)
+                    {
+                        pData->apm_5v.raw_sum += apm_5v->value;
+                    }else
+                    {
+                        LOG_ERR("apm 5v: failed with %d %s", apm_5v.error(), strerror(apm_5v.error()));
+                    }
+                }
+            }
+
+            if (s.bits.apm_error)
+            {
+                auto apm_err = epeas::aem1392x_get_apm_error(pDev);
+                pData->apm_accumulated_error.byte |= apm_err->byte;
+            }
+        }
+    }
+
+    static void aem_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
+    {
+        k_work_submit(&get_data_from(cb)->aem_work);
+    }
+
+    std::expected<void, error_t> aem1392x_start_energy_tracking(const struct device *device)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        if (data->apm_tracking_enabled)
+            return std::unexpected(-EALREADY);
+        const epeas::aem1392x_config *cfg = (const epeas::aem1392x_config *)device->config;
+        if (!cfg->irq_gpio.port)
+            return std::unexpected(-ENODEV);
+        if (!device_is_ready(cfg->irq_gpio.port))
+            return std::unexpected(-ENODEV);
+
+        data->apm_src1 = {};
+        data->apm_src2 = {};
+        data->apm_load = {};
+        data->apm_5v = {};
+        data->apm_tracking_enabled = true;
+
+        int ret;
+        ret = gpio_pin_configure_dt(&cfg->irq_gpio, GPIO_INPUT);
+        if (ret < 0) {
+            LOG_ERR("Failed to configure IRQ pin (err %d)", ret);
+            return std::unexpected(ret);
+        }
+
+        k_work_init(&data->aem_work, aem_work_handler);
+
+        ret = gpio_pin_interrupt_configure_dt(&cfg->irq_gpio, GPIO_INT_EDGE_TO_ACTIVE);
+        gpio_init_callback(&data->aem_cb_data, aem_isr, BIT(cfg->irq_gpio.pin));
+        ret = gpio_add_callback(cfg->irq_gpio.port, &data->aem_cb_data);
+        if (ret < 0)
+        {
+            LOG_ERR("aem13921_irq cb: %d (%s)", ret, strerror(ret));
+            return std::unexpected(ret);
+        }
+        return {};
+    }
+
+    std::expected<void, error_t> aem1392x_stop_energy_tracking(const struct device *device)
+    {
+        const epeas::aem1392x_config *cfg = (const epeas::aem1392x_config *)device->config;
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        int ret = gpio_pin_interrupt_configure_dt(&cfg->irq_gpio, GPIO_DISCONNECTED);
+        ret = gpio_remove_callback_dt(&cfg->irq_gpio, &data->aem_cb_data);
+        data->apm_tracking_enabled = false;
+        return {};
+    }
+
+    std::expected<float, apm_error_t> aem1392x_get_collected_apm_src1(const struct device *device, bool reset)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        auto r = data->apm_src1.sum;
+        apm_error_t e{};
+        e.bits.src1_invalid = data->apm_accumulated_error.bits.src1_invalid;
+        e.bits.src1_overflow = data->apm_accumulated_error.bits.src1_overflow;
+        if (reset) 
+        {
+            data->apm_src1 = {};
+            data->apm_accumulated_error.bits.src1_invalid = false;
+            data->apm_accumulated_error.bits.src1_overflow = false;
+        }
+        if (e.byte)
+            return std::unexpected(e);
+        return r;
+    }
+
+    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src1_raw(const struct device *device, bool reset)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        auto r = data->apm_src1.raw_sum;
+        apm_error_t e{};
+        e.bits.src1_invalid = data->apm_accumulated_error.bits.src1_invalid;
+        e.bits.src1_overflow = data->apm_accumulated_error.bits.src1_overflow;
+        if (reset) 
+        {
+            data->apm_src1 = {};
+            data->apm_accumulated_error.bits.src1_invalid = false;
+            data->apm_accumulated_error.bits.src1_overflow = false;
+        }
+        if (e.byte)
+            return std::unexpected(e);
+        return r;
+    }
+
+    std::expected<float, apm_error_t> aem1392x_get_collected_apm_src2(const struct device *device, bool reset)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        auto r = data->apm_src2.sum;
+        apm_error_t e{};
+        e.bits.src2_invalid = data->apm_accumulated_error.bits.src2_invalid;
+        e.bits.src2_overflow = data->apm_accumulated_error.bits.src2_overflow;
+        if (reset) 
+        {
+            data->apm_src2 = {};
+            data->apm_accumulated_error.bits.src2_invalid = false;
+            data->apm_accumulated_error.bits.src2_overflow = false;
+        }
+        if (e.byte)
+            return std::unexpected(e);
+        return r;
+    }
+
+    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src2_raw(const struct device *device, bool reset)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        auto r = data->apm_src2.raw_sum;
+        apm_error_t e{};
+        e.bits.src2_invalid = data->apm_accumulated_error.bits.src2_invalid;
+        e.bits.src2_overflow = data->apm_accumulated_error.bits.src2_overflow;
+        if (reset) 
+        {
+            data->apm_src2 = {};
+            data->apm_accumulated_error.bits.src2_invalid = false;
+            data->apm_accumulated_error.bits.src2_overflow = false;
+        }
+        if (e.byte)
+            return std::unexpected(e);
+        return r;
+    }
+
+    std::expected<float, apm_error_t> aem1392x_get_collected_apm_load(const struct device *device, bool reset)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        auto r = data->apm_load.sum;
+        apm_error_t e{};
+        e.bits.load_invalid = data->apm_accumulated_error.bits.load_invalid;
+        e.bits.load_overflow = data->apm_accumulated_error.bits.load_overflow;
+        if (reset) 
+        {
+            data->apm_load = {};
+            data->apm_accumulated_error.bits.load_invalid = false;
+            data->apm_accumulated_error.bits.load_overflow = false;
+        }
+        if (e.byte)
+            return std::unexpected(e);
+        return r;
+    }
+
+    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_load_raw(const struct device *device, bool reset)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        auto r = data->apm_load.raw_sum;
+        apm_error_t e{};
+        e.bits.load_invalid = data->apm_accumulated_error.bits.load_invalid;
+        e.bits.load_overflow = data->apm_accumulated_error.bits.load_overflow;
+        if (reset) 
+        {
+            data->apm_load = {};
+            data->apm_accumulated_error.bits.load_invalid = false;
+            data->apm_accumulated_error.bits.load_overflow = false;
+        }
+        if (e.byte)
+            return std::unexpected(e);
+        return r;
+    }
+
+    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_5v_raw(const struct device *device, bool reset)
+    {
+        epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
+        auto r = data->apm_5v.raw_sum;
+        apm_error_t e{};
+        e.bits.ch5v_limited = data->apm_accumulated_error.bits.ch5v_limited;
+        if (reset) 
+        {
+            data->apm_5v = {};
+            data->apm_accumulated_error.bits.ch5v_limited = false;
+        }
+        if (e.byte)
+            return std::unexpected(e);
+        return r;
     }
 }
 
@@ -910,6 +1186,7 @@ namespace epeas{
 	static struct epeas::aem1392x_data aem1392x_data_##aem1392x_model##_##inst;                          \
 	static const struct epeas::aem1392x_config aem1392x_config_##aem1392x_model##_##inst = {             \
 		.bus = I2C_DT_SPEC_INST_GET(inst),                                                               \
+                .irq_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, irq_gpios, {0}),   \
 		.model = epeas::aem1392x_model_t::aem1392x_model,                                                \
 	};                                                                                                   \
 DEVICE_DT_INST_DEFINE(inst, epeas::aem1392x_init, NULL,		                                             \

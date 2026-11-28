@@ -129,22 +129,22 @@ namespace epeas{
     union boost_cfg_t
     {
         struct{
-            uint8_t enabled    : 1;
-            uint8_t high_power : 1;
-            tmult_t mult       : 3;
-            uint8_t reserved   : 3;
-        }bits;
-        uint8_t byte = {};
+            uint8_t enabled    : 1 = 1;
+            uint8_t high_power : 1 = 1;
+            tmult_t mult       : 3 = tmult_t::x2;
+            uint8_t reserved   : 3 = {};
+        }bits = {};
+        uint8_t byte;
     };
 
     union buck_cfg_t
     {
         struct{
-            vload_t vload       : 4;
-            tmult_t tmult       : 3;
-            uint8_t reserved    : 1;
-        }bits;
-        uint8_t byte = {};
+            vload_t vload       : 4 = vload_t::off;
+            tmult_t tmult       : 3 = tmult_t::x4;
+            uint8_t reserved    : 1 = {};
+        }bits = {};
+        uint8_t byte;
     };
 
     union voltage5v_t
@@ -183,15 +183,15 @@ namespace epeas{
     union apm_cfg_t
     {
         struct{
-            uint8_t     src1 : 1;
-            uint8_t     src2 : 1;
-            uint8_t     buck : 1;
-            uint8_t     ch5v : 1;
-            apm_mode_t  mode : 1;
-            apm_window_t win : 1;
-            uint8_t reserved : 2;
-        }bits;
-        uint8_t byte = 0;
+            uint8_t     src1 : 1 = {};
+            uint8_t     src2 : 1 = {};
+            uint8_t     buck : 1 = {};
+            uint8_t     ch5v : 1 = {};
+            apm_mode_t  mode : 1 = {};
+            apm_window_t win : 1 = {};
+            uint8_t reserved : 2 = {};
+        }bits = {};
+        uint8_t byte;
     };
 
     struct irq_event_t{
@@ -284,6 +284,8 @@ namespace epeas{
         }value;
         uint32_t dw = 0;
         uint8_t bytes[4];
+
+        uint64_t get_value() const { return uint64_t(value.counter) << value.offset; }
     };
 
     union apm_power_meter_acc_t
@@ -295,6 +297,8 @@ namespace epeas{
         }value;
         uint32_t dw = 0;
         uint8_t bytes[4];
+
+        uint64_t get_value() const { return uint64_t(value.power) << value.offset; }
     };
 
     union apm_charge_5v_t
@@ -392,7 +396,25 @@ namespace epeas{
 
     //commit configured i2c changes to system registers
     error_t aem1392x_commit(const struct device *device);
+    std::expected<uint8_t, error_t> aem1392x_get_ctrl_state(const struct device *device);
 
+    /**********************************************************************/
+    /* Energy tracking                                                    */
+    /**********************************************************************/
+    void aem1392x_set_apm_alpha_factor(const struct device *device, float f);
+    std::expected<void, error_t> aem1392x_start_energy_tracking(const struct device *device);
+    std::expected<void, error_t> aem1392x_stop_energy_tracking(const struct device *device);
+
+    std::expected<float, apm_error_t> aem1392x_get_collected_apm_src1(const struct device *device, bool reset);
+    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src1_raw(const struct device *device, bool reset);
+
+    std::expected<float, apm_error_t> aem1392x_get_collected_apm_src2(const struct device *device, bool reset);
+    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src2_raw(const struct device *device, bool reset);
+
+    std::expected<float, apm_error_t> aem1392x_get_collected_apm_load(const struct device *device, bool reset);
+    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_load_raw(const struct device *device, bool reset);
+
+    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_5v(const struct device *device, bool reset);
 };
 
 #endif

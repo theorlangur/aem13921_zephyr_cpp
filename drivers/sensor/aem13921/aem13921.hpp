@@ -2,6 +2,7 @@
 #define AEM13921_PRIVATE_HPP_
 #include <zephyr/drivers/sensor/aem13921.hpp>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/drivers/gpio.h>
 
 #include <algorithm>
 #include <iterator>
@@ -168,15 +169,32 @@ namespace epeas{
     int aem1392x_configure_src_regultation(const struct device *device, regs_t first_reg, src_reg_t cfg);
     std::expected<src_reg_t,error_t> aem1392x_get_src_regultation(const struct device *device, regs_t first_reg);
 
+
+    struct aem1392x_apm_data {
+        uint64_t raw_sum = 0;
+        float sum = 0;
+    };
+
     struct aem1392x_data {
+        const struct device *aem_device = nullptr;
+        struct gpio_callback aem_cb_data;
+        struct k_work aem_work;
         uint8_t version;
         uint8_t apm_config;
         apm_mode_t apm_mode;
         apm_window_t apm_window;
+        bool apm_tracking_enabled = false;
+        float apm_factor_alpha = 1.f;
+        aem1392x_apm_data apm_src1;
+        aem1392x_apm_data apm_src2;
+        aem1392x_apm_data apm_load;
+        aem1392x_apm_data apm_5v;
+        apm_error_t apm_accumulated_error{};
     };
 
     struct aem1392x_config {
         ::i2c_dt_spec bus;
+        ::gpio_dt_spec irq_gpio; /* Holds the optional GPIO spec */
         aem1392x_model_t model;
     };
 }
