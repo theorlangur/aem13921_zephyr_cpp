@@ -174,6 +174,8 @@ namespace epeas{
         uint64_t raw_sum = 0;
         float last_power = 0;
         float energy_sum = 0;
+        uint32_t periods_accumulated = 0;
+        float factor_alpha = 1.f;
     };
 
     struct aem1392x_data {
@@ -185,7 +187,6 @@ namespace epeas{
         apm_mode_t apm_mode = apm_mode_t::PowerMeter;
         apm_window_t apm_window = apm_window_t::_233ms;
         bool apm_tracking_enabled = false;
-        float apm_factor_alpha = 1.f;
         aem1392x_apm_data apm_src1;
         aem1392x_apm_data apm_src2;
         aem1392x_apm_data apm_load;

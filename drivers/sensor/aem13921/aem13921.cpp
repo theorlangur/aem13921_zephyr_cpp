@@ -951,6 +951,7 @@ namespace epeas{
                 auto add_apm = [pData, win](aem1392x_apm_data &total, const auto &apm, const char *pPrefix){
                     if (apm)
                     {
+                        ++total.periods_accumulated;
                         std::visit(
                                 overloaded{
                                 [&](const epeas::apm_counter_acc_t &rv) { total.raw_sum += rv.get_value(); },
@@ -958,7 +959,7 @@ namespace epeas{
                                 [&](const epeas::apm_power_meter_acc_t &rv) { 
                                         auto avg_power_raw = rv.get_value() / (pData->apm_acc_period + 1);
                                         total.raw_sum += rv.get_value();
-                                        total.last_power = avg_power_raw * pData->apm_factor_alpha;
+                                        total.last_power = avg_power_raw * total.factor_alpha;
                                         total.energy_sum += total.last_power * (pData->apm_acc_period + 1) * win;
                                     }
                                 },
@@ -1026,10 +1027,9 @@ namespace epeas{
         err = aem1392x_configure_apm(device, energy_cfg.win, energy_cfg.mode);
         if (err < 0) return std::unexpected(err);
 
-        data->apm_factor_alpha = energy_cfg.alpha_factor;
-        data->apm_src1 = {};
-        data->apm_src2 = {};
-        data->apm_load = {};
+        data->apm_src1 = {.factor_alpha = energy_cfg.src1_alpha_factor};
+        data->apm_src2 = {.factor_alpha = energy_cfg.src2_alpha_factor};
+        data->apm_load = {.factor_alpha = energy_cfg.load_alpha_factor};
         data->apm_5v = {};
         data->apm_tracking_enabled = true;
 
@@ -1070,10 +1070,11 @@ namespace epeas{
         return {};
     }
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_energy_src1(const struct device *device, bool reset)
+    std::expected<collected_energy_t, apm_error_t> aem1392x_get_collected_energy_src1(const struct device *device, bool reset)
     {
         epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
         auto r = data->apm_src1.energy_sum;
+        auto periods = data->apm_5v.periods_accumulated;
         apm_error_t e{};
         e.bits.src1_invalid = data->apm_accumulated_error.bits.src1_invalid;
         e.bits.src1_overflow = data->apm_accumulated_error.bits.src1_overflow;
@@ -1085,13 +1086,14 @@ namespace epeas{
         }
         if (e.byte)
             return std::unexpected(e);
-        return r;
+        return collected_energy_t{r, periods};
     }
 
-    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src1_raw(const struct device *device, bool reset)
+    std::expected<collected_raw_energy_t, apm_error_t> aem1392x_get_collected_apm_src1_raw(const struct device *device, bool reset)
     {
         epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
         auto r = data->apm_src1.raw_sum;
+        auto periods = data->apm_5v.periods_accumulated;
         apm_error_t e{};
         e.bits.src1_invalid = data->apm_accumulated_error.bits.src1_invalid;
         e.bits.src1_overflow = data->apm_accumulated_error.bits.src1_overflow;
@@ -1103,13 +1105,14 @@ namespace epeas{
         }
         if (e.byte)
             return std::unexpected(e);
-        return r;
+        return collected_raw_energy_t{r, periods};
     }
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_energy_src2(const struct device *device, bool reset)
+    std::expected<collected_energy_t, apm_error_t> aem1392x_get_collected_energy_src2(const struct device *device, bool reset)
     {
         epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
         auto r = data->apm_src2.energy_sum;
+        auto periods = data->apm_5v.periods_accumulated;
         apm_error_t e{};
         e.bits.src2_invalid = data->apm_accumulated_error.bits.src2_invalid;
         e.bits.src2_overflow = data->apm_accumulated_error.bits.src2_overflow;
@@ -1121,13 +1124,14 @@ namespace epeas{
         }
         if (e.byte)
             return std::unexpected(e);
-        return r;
+        return collected_energy_t{r, periods};
     }
 
-    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src2_raw(const struct device *device, bool reset)
+    std::expected<collected_raw_energy_t, apm_error_t> aem1392x_get_collected_apm_src2_raw(const struct device *device, bool reset)
     {
         epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
         auto r = data->apm_src2.raw_sum;
+        auto periods = data->apm_5v.periods_accumulated;
         apm_error_t e{};
         e.bits.src2_invalid = data->apm_accumulated_error.bits.src2_invalid;
         e.bits.src2_overflow = data->apm_accumulated_error.bits.src2_overflow;
@@ -1139,13 +1143,14 @@ namespace epeas{
         }
         if (e.byte)
             return std::unexpected(e);
-        return r;
+        return collected_raw_energy_t{r, periods};
     }
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_energy_load(const struct device *device, bool reset)
+    std::expected<collected_energy_t, apm_error_t> aem1392x_get_collected_energy_load(const struct device *device, bool reset)
     {
         epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
         auto r = data->apm_load.energy_sum;
+        auto periods = data->apm_5v.periods_accumulated;
         apm_error_t e{};
         e.bits.load_invalid = data->apm_accumulated_error.bits.load_invalid;
         e.bits.load_overflow = data->apm_accumulated_error.bits.load_overflow;
@@ -1157,13 +1162,14 @@ namespace epeas{
         }
         if (e.byte)
             return std::unexpected(e);
-        return r;
+        return collected_energy_t{r, periods};
     }
 
-    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_load_raw(const struct device *device, bool reset)
+    std::expected<collected_raw_energy_t, apm_error_t> aem1392x_get_collected_apm_load_raw(const struct device *device, bool reset)
     {
         epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
         auto r = data->apm_load.raw_sum;
+        auto periods = data->apm_5v.periods_accumulated;
         apm_error_t e{};
         e.bits.load_invalid = data->apm_accumulated_error.bits.load_invalid;
         e.bits.load_overflow = data->apm_accumulated_error.bits.load_overflow;
@@ -1175,13 +1181,14 @@ namespace epeas{
         }
         if (e.byte)
             return std::unexpected(e);
-        return r;
+        return collected_raw_energy_t{r, periods};
     }
 
-    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_5v_raw(const struct device *device, bool reset)
+    std::expected<collected_raw_energy_t, apm_error_t> aem1392x_get_collected_apm_5v_raw(const struct device *device, bool reset)
     {
         epeas::aem1392x_data *data = (epeas::aem1392x_data *)device->data;
         auto r = data->apm_5v.raw_sum;
+        auto periods = data->apm_5v.periods_accumulated;
         apm_error_t e{};
         e.bits.ch5v_limited = data->apm_accumulated_error.bits.ch5v_limited;
         if (reset) 
@@ -1191,7 +1198,7 @@ namespace epeas{
         }
         if (e.byte)
             return std::unexpected(e);
-        return r;
+        return collected_raw_energy_t{r, periods};
     }
 }
 

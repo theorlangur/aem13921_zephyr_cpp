@@ -406,21 +406,33 @@ namespace epeas{
         apm_mode_t mode = apm_mode_t::Counter; 
         apm_window_t win = apm_window_t::_233ms; 
         uint8_t period = 0;
-        float alpha_factor = 1.f;
+        float src1_alpha_factor = 1.f;
+        float src2_alpha_factor = 1.f;
+        float load_alpha_factor = 1.f;
+    };
+    struct collected_energy_t
+    {
+        float energy;
+        uint32_t periods;
+    };
+    struct collected_raw_energy_t
+    {
+        uint64_t raw_energy;
+        uint32_t periods;
     };
     std::expected<void, error_t> aem1392x_start_energy_tracking(const struct device *device, energy_tracking_config_t energy_cfg = {});
     std::expected<void, error_t> aem1392x_stop_energy_tracking(const struct device *device);
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_energy_src1(const struct device *device, bool reset);
-    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src1_raw(const struct device *device, bool reset);
+    std::expected<collected_energy_t, apm_error_t> aem1392x_get_collected_energy_src1(const struct device *device, bool reset);
+    std::expected<collected_raw_energy_t, apm_error_t> aem1392x_get_collected_apm_src1_raw(const struct device *device, bool reset);
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_energy_src2(const struct device *device, bool reset);
-    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_src2_raw(const struct device *device, bool reset);
+    std::expected<collected_energy_t, apm_error_t> aem1392x_get_collected_energy_src2(const struct device *device, bool reset);
+    std::expected<collected_raw_energy_t, apm_error_t> aem1392x_get_collected_apm_src2_raw(const struct device *device, bool reset);
 
-    std::expected<float, apm_error_t> aem1392x_get_collected_energy_load(const struct device *device, bool reset);
-    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_load_raw(const struct device *device, bool reset);
+    std::expected<collected_energy_t, apm_error_t> aem1392x_get_collected_energy_load(const struct device *device, bool reset);
+    std::expected<collected_raw_energy_t, apm_error_t> aem1392x_get_collected_apm_load_raw(const struct device *device, bool reset);
 
-    std::expected<uint64_t, apm_error_t> aem1392x_get_collected_apm_5v(const struct device *device, bool reset);
+    std::expected<collected_raw_energy_t, apm_error_t> aem1392x_get_collected_apm_5v(const struct device *device, bool reset);
 };
 
 #endif
